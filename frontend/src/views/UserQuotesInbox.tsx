@@ -12,6 +12,7 @@ import {
   openWompiCheckout,
   WOMPI_PUBLIC_KEY,
   checkWompiRedirect,
+  wompiDisponible,
 } from '../utils/wompi';
 import {
   getUserReceivedQuotes,
@@ -239,6 +240,18 @@ const PaymentCheckoutModal: React.FC<{
   const [payError, setPayError] = useState<string | null>(null);
   const [keyCopied, setKeyCopied] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // null mientras se consulta; false = la cuenta de Wompi aún no cobra: solo transferencia
+  const [wompiOk, setWompiOk] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let vigente = true;
+    wompiDisponible().then(ok => {
+      if (!vigente) return;
+      setWompiOk(ok);
+      if (!ok) setSelectedMethod('transferencia');
+    });
+    return () => { vigente = false; };
+  }, []);
 
   const handleCopyKey = () => {
     navigator.clipboard.writeText(NEQUI_KEY).then(() => {
@@ -429,6 +442,17 @@ const PaymentCheckoutModal: React.FC<{
           {/* Step 1 — Method selector */}
           <div>
             <p className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-2">Método de pago</p>
+            {wompiOk === null && (
+              <p className="text-xs text-slate-400 flex items-center gap-1.5 py-2">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" /> Cargando medios de pago…
+              </p>
+            )}
+            {wompiOk === false && (
+              <p className="text-xs text-slate-600 bg-slate-50 border border-slate-100 rounded-xl px-3 py-2 mb-1">
+                Por ahora pagas por <strong>transferencia a la llave Bre-B de Ferry</strong>. Nequi y tarjeta en la app llegan muy pronto.
+              </p>
+            )}
+            {wompiOk === true && (<>
             <div className="grid grid-cols-2 gap-2">
 
               {/* Nequi / Bre-B */}
@@ -485,6 +509,7 @@ const PaymentCheckoutModal: React.FC<{
               ¿Prefieres transferir a la llave Bre-B de Ferry? <span className="underline font-semibold">Sube el comprobante</span>
               <span className="block text-[10px] text-slate-400">Se revisa a mano: tu pedido se confirma en 2–4 horas hábiles.</span>
             </button>
+            </>)}
           </div>
 
           {/* Step 2 — Wompi: Nequi o tarjeta/PSE. Se confirma solo con el aviso de Wompi. */}

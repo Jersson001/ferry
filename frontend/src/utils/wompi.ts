@@ -56,6 +56,34 @@ export const loadWompiCtx  = (): WompiCtx | null => {
 
 export const clearWompiCtx = () => localStorage.removeItem(LS_KEY);
 
+// ─── ¿La cuenta de Wompi ya puede cobrar? ─────────────────────────────────────
+/**
+ * Pregunta a Wompi si el comercio de la llave pública está activo y tiene medios de pago.
+ * Mientras Wompi no active la cuenta, Ferry esconde Nequi y tarjeta y cobra por transferencia;
+ * cuando la active, vuelven a aparecer solos, sin desplegar nada. Se consulta una vez por visita.
+ * Si la consulta falla (sin internet, Wompi caído) se asume que sí, para no esconder pagos por error.
+ */
+export const MENSAJE_WOMPI_INACTIVO =
+  'Los pagos con Nequi y tarjeta estarán disponibles muy pronto. Por ahora puedes pagar por transferencia.';
+
+let estadoWompi: Promise<boolean> | null = null;
+export const wompiDisponible = (): Promise<boolean> => {
+  if (!WOMPI_PUBLIC_KEY) return Promise.resolve(false);
+  estadoWompi ??= (async () => {
+    try {
+      const base = WOMPI_PUBLIC_KEY.startsWith('pub_prod_') ? 'https://production.wompi.co/v1' : 'https://sandbox.wompi.co/v1';
+      const res = await fetch(`${base}/merchants/${WOMPI_PUBLIC_KEY}`);
+      if (!res.ok) return true;
+      const comercio = (await res.json())?.data;
+      const medios = Array.isArray(comercio?.accepted_payment_methods) ? comercio.accepted_payment_methods.length : 1;
+      return comercio?.active !== false && medios > 0;
+    } catch {
+      return true;
+    }
+  })();
+  return estadoWompi;
+};
+
 // ─── Abrir checkout con WidgetCheckout (clase global de widget.js) ────────────
 /**
  * Abre el overlay de pago de Wompi usando la clase global WidgetCheckout que
@@ -80,6 +108,10 @@ export const openWompiCheckout = async (
   onResult: (result: WompiWidgetResult) => void,
 ): Promise<void> => {
   const { quoteId, requestId, amountInCents, reference, signature, currency = 'COP', redirectUrl } = params;
+
+  // Planes, publicaciones y contactos también pagan por aquí: con la cuenta sin activar, un aviso claro
+  // en lugar del error de Wompi.
+  if (!(await wompiDisponible())) throw new Error(MENSAJE_WOMPI_INACTIVO);
 
   // Guardar contexto como respaldo en caso de refresco o cierre inesperado
   saveWompiCtx({ quoteId, requestId, amount: amountInCents / 100 });
